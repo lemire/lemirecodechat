@@ -18,6 +18,8 @@ export interface Session {
   base?: string;
   /** Commit `base` resolved to when the review was opened. */
   baseCommit?: string;
+  /** Path patterns the review is limited to (see `pathFilter`). Absent: every changed file. */
+  paths?: string[];
   /** Pull request message (Markdown) proposed by the agent, if any. */
   prMessage?: string;
   /** The reviewer's edited version of `prMessage`; absent while unedited. */
@@ -84,6 +86,8 @@ export interface ReviewResult {
   summary?: string;
   /** Present when the review covered commits: the ref the working tree was compared against. */
   base?: string;
+  /** Present when the review was limited to some paths: the patterns. */
+  paths?: string[];
   /** Present when the agent proposed a PR message: the final text, including the reviewer's edits. */
   prMessage?: string;
   /** Present with `prMessage`: true when the reviewer changed it. */

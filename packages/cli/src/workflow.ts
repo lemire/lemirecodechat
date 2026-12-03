@@ -35,6 +35,11 @@ export interface ReviewOptions {
    * (e.g. "main", "HEAD~2") instead of HEAD.
    */
   base?: string;
+  /**
+   * Limit the review to these paths, relative to the repository root: files,
+   * directories, or patterns with `*`, `?` and `**` (e.g. "src", "**\/*.tex").
+   */
+  paths?: string[];
   /** Force creation of a new session instead of resuming */
   newSession?: boolean;
   port?: number;
@@ -112,14 +117,18 @@ export async function executeReview(options: ReviewOptions): Promise<ReviewOutco
     }
   }
 
-  const changes = await collectChanges(canonicalPath, limits, base?.commit ?? (await diffBase));
+  const paths = options.paths?.map((p) => p.trim()).filter(Boolean);
+  const changes = await collectChanges(canonicalPath, limits, base?.commit ?? (await diffBase), paths);
 
   if (changes.files.length === 0) {
+    const where = paths?.length ? ` in ${paths.join(', ')}` : '';
     return {
       kind: 'empty_diff',
       message: base
-        ? `No changes since ${base.ref}.`
-        : 'No uncommitted changes found. If the work is already committed, review it with a base ref (e.g. base "HEAD~1" or "main").',
+        ? `No changes${where} since ${base.ref}.`
+        : paths?.length
+          ? `No uncommitted changes${where}.`
+          : 'No uncommitted changes found. If the work is already committed, review it with a base ref (e.g. base "HEAD~1" or "main").',
     };
   }
 
@@ -132,6 +141,7 @@ export async function executeReview(options: ReviewOptions): Promise<ReviewOutco
       newSession: options.newSession,
       base,
       prMessage: options.prMessage,
+      paths,
     });
   } catch (err) {
     throw new WorkflowError((err as Error).message);
@@ -151,6 +161,7 @@ export async function executeReview(options: ReviewOptions): Promise<ReviewOutco
   process.stderr.write(`Review server running at ${reviewServer.url}\n`);
   process.stderr.write(`Session: ${session.id}\n`);
   process.stderr.write(base ? `Comparing the working tree against ${base.ref} (${base.commit.slice(0, 12)})\n` : 'Reviewing uncommitted changes\n');
+  if (paths?.length) process.stderr.write(`Limited to: ${paths.join(' ')}\n`);
   const large = changes.files.filter((f) => f.large).length;
   process.stderr.write(
     `Reviewing ${changes.files.length} file(s)` +

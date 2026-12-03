@@ -351,3 +351,65 @@ test('the reviewer can edit the proposed PR message', async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a review can be limited to some paths', async () => {
+  const { dir } = smallRepo();
+  try {
+    mkdirSync(join(dir, 'docs', 'sub'), { recursive: true });
+    writeFileSync(join(dir, 'docs', 'x.tex'), 'x\n');
+    writeFileSync(join(dir, 'docs', 'sub', 'y.tex'), 'y\n');
+    writeFileSync(join(dir, 'b.c'), 'int b;\n');
+    const filesFor = async (paths) => {
+      const { url, outcome } = await startReview({ repoPath: dir, newSession: true, paths });
+      const client = connect(url);
+      const { data: session } = await client.next('init');
+      client.send({ type: 'submit_review' });
+      const { result } = await outcome;
+      assert.deepEqual(result.paths, paths);
+      return session.files.map((f) => f.path);
+    };
+    assert.deepEqual(await filesFor(['**/*.tex']), ['docs/sub/y.tex', 'docs/x.tex']);
+    assert.deepEqual(await filesFor(['docs/sub/']), ['docs/sub/y.tex']);
+    assert.deepEqual(await filesFor(['./a.txt', 'docs/*.tex']), ['a.txt', 'docs/x.tex']);
+    assert.deepEqual(await filesFor(['?.c']), ['b.c']);
+
+    // "*" stays within a path component
+    const none = await executeReview({ repoPath: dir, openBrowser: false, paths: ['*.tex'] });
+    assert.equal(none.kind, 'empty_diff');
+    assert.match(none.message, /\*\.tex/);
+
+    // CLI: --path and paths after "--"
+    const child = (await import('node:child_process')).spawn(
+      'node', [CLI, '--no-open', '--new', '--path', 'b.c', '--', 'docs/x.tex'],
+      { cwd: dir, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    let stdout = '';
+    child.stdout.on('data', (d) => (stdout += d));
+    const cliUrl = await new Promise((resolve) => {
+      let err = '';
+      child.stderr.on('data', (d) => {
+        err += d;
+        const m = /running at (\S+)/.exec(err);
+        if (m) resolve(m[1]);
+      });
+    });
+    const cliClient = connect(cliUrl);
+    const { data: cliSession } = await cliClient.next('init');
+    assert.deepEqual(cliSession.files.map((f) => f.path), ['b.c', 'docs/x.tex']);
+    assert.deepEqual(cliSession.paths, ['b.c', 'docs/x.tex']);
+    cliClient.send({ type: 'submit_review' });
+    await new Promise((r) => child.on('close', r));
+    assert.deepEqual(JSON.parse(stdout).paths, ['b.c', 'docs/x.tex']);
+
+    // Resuming without paths shows every file again
+    const { url, outcome } = await startReview({ repoPath: dir });
+    const client = connect(url);
+    const { data: all } = await client.next('init');
+    assert.equal(all.paths, undefined);
+    assert.equal(all.files.length, 4);
+    client.send({ type: 'submit_review' });
+    await outcome;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

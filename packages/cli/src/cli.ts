@@ -8,7 +8,7 @@ import type { Reply } from './session.js';
 
 function printUsage(): void {
   console.error(`
-Usage: lemirecodechat [options]                    review uncommitted changes
+Usage: lemirecodechat [options] [-- <path>...]    review uncommitted changes
        lemirecodechat reply [-f <file>] [-s <id>]  record replies (JSON from file or stdin)
        lemirecodechat sessions [<id>]              list sessions / print one
        lemirecodechat mcp [--setup]                MCP server over stdio / setup help
@@ -17,6 +17,9 @@ Options:
   -s, --session <id>         Resume a session
   --new                      Start a new session instead of resuming
   -b, --base <ref>           Also review commits: compare the working tree against <ref>
+  --path <pattern>           Only review matching files (repeatable; also: -- <path>...).
+                             Relative to the repository root: a file, a directory, or a
+                             pattern (* and ? within a path component, ** across: '**/*.tex')
   -d, --description <text>   Describe the changes
   -m, --pr-message <text>    Propose a PR message (Markdown) the reviewer can edit
   --pr-message-file <path>   Same, read from a file
@@ -47,13 +50,14 @@ function printMcpSetup(): void {
     { "mcpServers": { "lemirecodechat": { "command": "lemirecodechat", "args": ["mcp"] } } }`);
 }
 
-async function runReview(options: {
+async function runReview(paths: string[], options: {
   session?: string;
   new?: boolean;
   base?: string;
   description?: string;
   'pr-message'?: string;
   'pr-message-file'?: string;
+  path?: string[];
   port?: string;
   timeout?: string;
   'no-open'?: boolean;
@@ -75,6 +79,7 @@ async function runReview(options: {
     sessionId: options.session,
     newSession: options.new,
     base: options.base,
+    paths: [...(options.path ?? []), ...paths],
     description: options.description,
     prMessage,
     port: options.port ? parseInt(options.port, 10) : undefined,
@@ -173,7 +178,7 @@ process.on('SIGINT', () => {
 });
 
 async function main(): Promise<void> {
-  const { values, positionals } = parseArgs({
+  const { values, tokens } = parseArgs({
     args: process.argv.slice(2),
     options: {
       session: { type: 'string', short: 's' },
@@ -183,6 +188,7 @@ async function main(): Promise<void> {
       description: { type: 'string', short: 'd' },
       'pr-message': { type: 'string', short: 'm' },
       'pr-message-file': { type: 'string' },
+      path: { type: 'string', multiple: true },
       port: { type: 'string', short: 'p' },
       timeout: { type: 'string', short: 't' },
       'no-open': { type: 'boolean' },
@@ -195,9 +201,15 @@ async function main(): Promise<void> {
       version: { type: 'boolean', short: 'v' },
     },
     allowPositionals: true,
+    tokens: true,
   });
 
-  const command = positionals[0];
+  // Everything after a "--" is a path, as with git; the rest of the positionals are commands
+  const separator = tokens.find((t) => t.kind === 'option-terminator')?.index ?? Infinity;
+  const isPath = (t: (typeof tokens)[number]) => t.kind === 'positional' && t.index > separator;
+  const paths = tokens.filter(isPath).map((t) => (t as { value: string }).value);
+  const commands = tokens.filter((t) => t.kind === 'positional' && !isPath(t)).map((t) => (t as { value: string }).value);
+  const command = commands[0];
 
   if (values.version) {
     console.log(version);
@@ -212,7 +224,7 @@ async function main(): Promise<void> {
   if (command === 'reply') {
     await runReply(values);
   } else if (command === 'sessions') {
-    await runSessions(positionals[1]);
+    await runSessions(commands[1]);
   } else if (command === 'mcp') {
     if (values.setup) {
       printMcpSetup();
@@ -220,7 +232,7 @@ async function main(): Promise<void> {
     }
     await runMcp();
   } else if (!command) {
-    await runReview(values);
+    await runReview(paths, values);
   } else {
     console.error(`Unknown command: ${command}`);
     process.exit(1);
