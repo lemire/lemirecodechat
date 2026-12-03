@@ -1,6 +1,6 @@
 {
   "name": "lemirecodechat",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Human-in-the-loop code review (with suggested edits) for AI agents",
   "license": "MIT",
   "type": "module",
