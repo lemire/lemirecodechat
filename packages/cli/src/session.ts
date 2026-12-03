@@ -36,6 +36,7 @@ export async function createSession(
   description?: string,
   base?: SessionBase,
   prMessage?: string,
+  paths?: string[],
 ): Promise<Session> {
   const now = new Date().toISOString();
   const session: Session = {
@@ -50,6 +51,7 @@ export async function createSession(
     comments: [],
     ...(description ? { description } : {}),
     ...(base ? { base: base.ref, baseCommit: base.commit } : {}),
+    ...(paths?.length ? { paths } : {}),
     ...(prMessage !== undefined ? { prMessage } : {}),
   };
   await saveSession(session);
@@ -159,6 +161,8 @@ export interface ResolveSessionOptions {
   description?: string;
   replies?: Reply[];
   base?: SessionBase;
+  /** Limit the review to these path patterns; absent or empty: every changed file. */
+  paths?: string[];
   /** A new PR message from the agent replaces the previous one and any reviewer edit of it. */
   prMessage?: string;
 }
@@ -201,6 +205,11 @@ export function resumeSession(
     delete session.base;
     delete session.baseCommit;
   }
+  if (options?.paths?.length) {
+    session.paths = options.paths;
+  } else {
+    delete session.paths;
+  }
 
   if (options?.prMessage !== undefined) {
     session.prMessage = options.prMessage;
@@ -227,7 +236,7 @@ export async function resolveSession(
   const { sessionId, newSession, ...resumeOpts } = options ?? {};
 
   if (newSession) {
-    return createSession(repoPath, changes, resumeOpts.description, resumeOpts.base, resumeOpts.prMessage);
+    return createSession(repoPath, changes, resumeOpts.description, resumeOpts.base, resumeOpts.prMessage, resumeOpts.paths);
   }
 
   if (sessionId) {
@@ -244,5 +253,5 @@ export async function resolveSession(
     return existing;
   }
 
-  return createSession(repoPath, changes, resumeOpts.description, resumeOpts.base, resumeOpts.prMessage);
+  return createSession(repoPath, changes, resumeOpts.description, resumeOpts.base, resumeOpts.prMessage, resumeOpts.paths);
 }

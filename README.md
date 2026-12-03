@@ -11,6 +11,7 @@ Derived from [alexmx/codechat](https://github.com/alexmx/codechat) (MIT). Differ
 - Repositories without commits are diffed against the empty tree, so unstaged edits to added files show up.
 - The browser can only read files that are part of the review.
 - **Committed work too.** `--base <ref>` (MCP: `base`) compares the working tree against a ref such as `main` or `HEAD~2`, so work the agent already committed can be reviewed. The page always says whether it shows uncommitted changes only or everything since a ref.
+- **Only some files.** `--path <pattern>` (repeatable), paths after `--` (`lemirecodechat -b main -- src docs/guide.md`), or `paths` in MCP limit the review to the matching changed files. A pattern, relative to the repository root, is a file, a directory (everything below it), or a glob where `*` and `?` match within one path component and `**` across components: `'**/*.tex'` is every changed `.tex` file. The page shows the filter; resuming a session without one shows every file again.
 - **Only a submit approves.** A review that times out or whose tab is closed ends with `reason: "timeout"` / `"closed"` and is never `approved`.
 - **Replies from the CLI.** `lemirecodechat reply` records the agent's answers (same shape as `codechat_reply`), so agents without MCP can resolve comments too.
 - **Fresh start after approval.** An approved session is not resumed; the next review starts a new one. `--new` (MCP: `newSession`) starts over at any time.
@@ -118,7 +119,7 @@ A review blocks until you submit (30 minutes at most by default). Agents that ca
 ## CLI
 
 ```
-lemirecodechat [options]                    review uncommitted changes
+lemirecodechat [options] [-- <path>...]    review uncommitted changes
 lemirecodechat reply [-f <file>] [-s <id>]  record replies (JSON from file or stdin)
 lemirecodechat sessions [<id>]              list sessions / print one
 lemirecodechat mcp [--setup]                MCP server over stdio / setup help
@@ -126,6 +127,7 @@ lemirecodechat mcp [--setup]                MCP server over stdio / setup help
   -s, --session <id>         Resume a session
   --new                      Start a new session instead of resuming
   -b, --base <ref>           Also review commits: compare the working tree against <ref>
+  --path <pattern>           Only review matching files (repeatable; also: -- <path>...)
   -d, --description <text>   Describe the changes
   -m, --pr-message <text>    Propose a PR message (Markdown) the reviewer can edit
   --pr-message-file <path>   Same, read from a file
@@ -174,7 +176,7 @@ Sessions are stored in `~/.local/share/lemirecodechat/sessions` (or `$XDG_DATA_H
 ```
 
 - `status` is `approved` only when the reviewer submitted with no unresolved comment; `reason` is `submitted`, `timeout` or `closed`.
-- `summary` is the reviewer's overall message from the submit dialog; `base` is present when the review covered commits.
+- `summary` is the reviewer's overall message from the submit dialog; `base` is present when the review covered commits, `paths` when it was limited to some files.
 - `prMessage` is present when the agent proposed a PR message (`prMessage` in MCP, `-m`/`--pr-message-file` in the CLI): the final text, with `prMessageEdited: true` if the reviewer changed it in the page's Markdown editor. Editing it does not by itself request changes.
 - `side: "old"` marks a comment on a deleted line. Suggestions are always on the new side.
 - `agentReply` holds the agent's reply from an earlier round.

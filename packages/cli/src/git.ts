@@ -111,6 +111,42 @@ export async function resolveCommit(cwd: string, ref: string): Promise<string> {
 
 const DIFF_FLAGS = ['-M', '--no-color', '--no-ext-diff'];
 
+function globToRegExp(pattern: string): RegExp {
+  let re = '';
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i];
+    if (c === '*' && pattern[i + 1] === '*') {
+      i++;
+      if (pattern[i + 1] === '/') {
+        i++;
+        re += '(?:.*/)?'; // "**/": any number of directories, including none
+      } else {
+        re += '.*';
+      }
+    } else if (c === '*') {
+      re += '[^/]*';
+    } else if (c === '?') {
+      re += '[^/]';
+    } else {
+      re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+    }
+  }
+  return new RegExp(`^${re}(?:/.*)?$`);
+}
+
+/**
+ * A predicate selecting the paths a review is limited to, or undefined for all.
+ * A pattern is a path relative to the repository root: a file, or a directory
+ * standing for everything below it. `*` and `?` match within one path component,
+ * and `**` matches across components (`**\/*.tex` is every .tex file).
+ */
+export function pathFilter(patterns?: string[]): ((path: string) => boolean) | undefined {
+  const cleaned = (patterns ?? []).map((p) => p.trim().replace(/^\.\//, '').replace(/\/+$/, '')).filter(Boolean);
+  if (cleaned.length === 0) return undefined;
+  const regexps = cleaned.map(globToRegExp);
+  return (path) => regexps.some((r) => r.test(path));
+}
+
 const PATHS_PER_GIT_CALL = 500;
 
 interface TrackedEntry {
@@ -275,13 +311,20 @@ export async function collectChanges(
   cwd: string,
   limits: DiffLimits = DEFAULT_LIMITS,
   baseCommit?: string,
+  paths?: string[],
 ): Promise<CollectedChanges> {
   const base = baseCommit ?? (await getDiffBase(cwd));
-  const [{ entries, raw }, untracked] = await Promise.all([getTrackedChanges(cwd, base), getUntrackedFiles(cwd)]);
+  const [tracked, allUntracked] = await Promise.all([getTrackedChanges(cwd, base), getUntrackedFiles(cwd)]);
+
+  const keep = pathFilter(paths);
+  // A rename is kept when either of its paths is selected
+  const entries = keep ? tracked.entries.filter((e) => keep(e.path) || (e.oldPath !== undefined && keep(e.oldPath))) : tracked.entries;
+  const untracked = keep ? allUntracked.filter(keep) : allUntracked;
 
   const files: FileSummary[] = [];
   const skipped: SkippedFile[] = [];
-  const fingerprint = createHash('sha256').update(raw);
+  // Changes to files outside the filter must not count as updates
+  const fingerprint = createHash('sha256').update(keep ? JSON.stringify(entries) : tracked.raw);
 
   const smallTracked: TrackedEntry[] = [];
   for (const entry of entries) {

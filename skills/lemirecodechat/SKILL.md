@@ -12,6 +12,7 @@ description: Open a local browser UI (lemirecodechat) so the user can review you
 ## Before you start
 
 - **Scope.** By default only *uncommitted* changes are reviewed (working tree vs `HEAD`, untracked files included). If you already committed the work, pass a base ref covering your commits: `base: "HEAD~2"` (MCP) or `-b HEAD~2` (CLI), or the branch you started from (`main`). The page shows which scope it is.
+- **Only some files.** To limit the review to some of the changed files, pass `paths: ["main.tex", "docs"]` (MCP) or `--path <pattern>` (repeatable), or list them after `--` (CLI): `lemirecodechat -b main -- src '**/*.tex'`. A pattern is a file, a directory, or a glob (`*` and `?` within a path component, `**` across components).
 - **Just run it.** Don't check first whether it is installed: every extra step delays the page. If the command is missing, see *Common failures*.
 - **PR message (optional).** If you are about to open a pull request, propose its message (Markdown: title line, blank line, body): `prMessage` (MCP) or `-m "…"` / `--pr-message-file pr.md` (CLI). The reviewer can edit it on the page.
 - **New work vs. old session.** Sessions resume automatically per repository, keeping earlier comments and replies. An approved session is never resumed. If the last session is unfinished but your new work is unrelated, start fresh: `newSession: true` (MCP) or `--new` (CLI).
@@ -20,7 +21,7 @@ description: Open a local browser UI (lemirecodechat) so the user can review you
 
 ### MCP
 
-- `codechat_review`: `repoPath` (required, absolute path inside the repository); optional `description` (shown to the reviewer), `prMessage`, `base`, `newSession`, `sessionId`, `timeoutMinutes`. Blocks until the user submits.
+- `codechat_review`: `repoPath` (required, absolute path inside the repository); optional `description` (shown to the reviewer), `prMessage`, `base`, `paths`, `newSession`, `sessionId`, `timeoutMinutes`. Blocks until the user submits.
 - `codechat_reply`: `repoPath` and `replies`, an array of `{ commentId, body, resolved? }`. Returns at once.
 
 Some MCP clients cap how long a tool call may run. If yours does, pass `timeoutMinutes` below that limit.
@@ -51,7 +52,7 @@ Other commands: `lemirecodechat sessions` (list), `lemirecodechat sessions <id>`
 ## Reading the result
 
 ```
-{ sessionId, status, reason, summary?, base?, prMessage?, prMessageEdited?, comments: [...] }
+{ sessionId, status, reason, summary?, base?, paths?, prMessage?, prMessageEdited?, comments: [...] }
 ```
 
 - **`reason`** says how the round ended: `"submitted"` (the user clicked Submit), `"timeout"`, or `"closed"` (all tabs closed). **Only `status: "approved"` with `reason: "submitted"` is an approval.** On `timeout` or `closed`, tell the user the review was not finished and ask what to do; never treat silence as sign-off.

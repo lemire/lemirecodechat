@@ -54,6 +54,15 @@ export function ReviewHeader() {
           >
             {session.base ? `Changes since ${session.base} (commits + uncommitted)` : 'Uncommitted changes'}
           </span>
+          {session.paths && session.paths.length > 0 && (
+            <span
+              className="rounded-md px-2 py-0.5 text-xs font-medium"
+              style={{ border: '1px solid var(--color-warning)', color: 'var(--color-warning)' }}
+              title={`Only the changed files matching these paths are shown: ${session.paths.join(', ')}`}
+            >
+              {`Only ${session.paths.join(', ')}`}
+            </span>
+          )}
           <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
             {session.files.length} file{session.files.length !== 1 ? 's' : ''} changed
           </span>

@@ -224,6 +224,7 @@ export async function startReviewServer(options: ServerOptions): Promise<ReviewS
         comments: session.comments,
         ...(reviewSummary ? { summary: reviewSummary } : {}),
         ...(session.base ? { base: session.base } : {}),
+        ...(session.paths ? { paths: session.paths } : {}),
         ...(session.prMessage !== undefined
           ? { prMessage: session.prMessageEdit ?? session.prMessage, prMessageEdited: session.prMessageEdit !== undefined }
           : {}),
@@ -418,7 +419,7 @@ export async function startReviewServer(options: ServerOptions): Promise<ReviewS
           if (watchDebounce) clearTimeout(watchDebounce);
           watchDebounce = setTimeout(async () => {
             try {
-              const changes = await collectChanges(session.repoPath, limits, session.baseCommit);
+              const changes = await collectChanges(session.repoPath, limits, session.baseCommit, session.paths);
               if (changes.fingerprint === fingerprint) return;
               fingerprint = changes.fingerprint;
               session.diff = changes.diff;

@@ -14,7 +14,7 @@ export async function startMcpServer(): Promise<void> {
     'codechat_review',
     `Open a local browser UI where the user reviews your changes themselves: inline comments and suggested edits, like a pull request. Blocks until the user submits (or the session times out). Use when the user wants to review your work, not to review code on their behalf.
 
-Scope: by default only UNCOMMITTED changes (working tree vs HEAD, untracked files included). If you already committed the work, pass base (e.g. "HEAD~1", "main") to compare the working tree against that ref.
+Scope: by default only UNCOMMITTED changes (working tree vs HEAD, untracked files included). If you already committed the work, pass base (e.g. "HEAD~1", "main") to compare the working tree against that ref. Pass paths to show only some files (e.g. ["src"], ["**/*.tex"]).
 
 Result: { sessionId, status, reason, summary?, base?, prMessage?, prMessageEdited?, comments }.
 - If you passed prMessage, the result's prMessage is the final text: when prMessageEdited is true the reviewer rewrote it, so use their version verbatim for the pull request.
@@ -37,10 +37,11 @@ Sessions resume automatically by repository (comments and replies are kept), exc
       description: z.string().optional().describe('Brief description of the changes (e.g. "Add user authentication"). Shown to the reviewer.'),
       newSession: z.boolean().optional().describe('Start a fresh session instead of resuming the current one (e.g. unrelated new work, or the user asks to start over).'),
       base: z.string().optional().describe('Also review committed work: compare the working tree against this ref (e.g. "HEAD~1", "main"). Omit to review uncommitted changes only.'),
+      paths: z.array(z.string()).optional().describe('Only review the changed files matching these paths, relative to the repository root: a file, a directory (everything below it), or a pattern where * and ? match within a path component and ** across components (e.g. "**/*.tex"). Omit to review every changed file.'),
       prMessage: z.string().optional().describe('Proposed pull request title and body, in Markdown. The reviewer can read and edit it; the result returns the final text. Omit if no PR is planned.'),
       timeoutMinutes: z.number().int().positive().optional().describe('Minutes before the review ends without a submit (default 30). Keep it below any tool-call time limit of your client.'),
     },
-    async ({ repoPath, sessionId, description, newSession, base, prMessage, timeoutMinutes }) => {
+    async ({ repoPath, sessionId, description, newSession, base, paths, prMessage, timeoutMinutes }) => {
       try {
         const outcome = await executeReview({
           repoPath,
@@ -49,6 +50,7 @@ Sessions resume automatically by repository (comments and replies are kept), exc
           prMessage,
           newSession,
           base,
+          paths,
           timeout: timeoutMinutes ? timeoutMinutes * 60_000 : undefined,
           openBrowser: true,
         });
