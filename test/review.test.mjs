@@ -413,3 +413,34 @@ test('a review can be limited to some paths', async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a missing asset is a 404, not the page', async () => {
+  const { dir } = smallRepo();
+  try {
+    const { url, outcome } = await startReview({ repoPath: dir });
+    const client = connect(url);
+    await client.next('init');
+    try {
+      const page = await fetch(url);
+      assert.equal(page.status, 200);
+      assert.match(page.headers.get('content-type'), /text\/html/);
+      const script = /src="(\/assets\/[^"]+\.js)"/.exec(await page.text());
+      assert.ok(script, 'the page links its script');
+      const origin = new URL(url).origin;
+      const asset = await fetch(origin + script[1]);
+      assert.equal(asset.status, 200);
+      assert.match(asset.headers.get('content-type'), /javascript/);
+      await asset.arrayBuffer();
+      for (const missing of ['/assets/Missing-00000000.js', '/nothing.js', '/favicon-missing.png']) {
+        const res = await fetch(origin + missing);
+        assert.equal(res.status, 404, missing);
+        await res.arrayBuffer();
+      }
+    } finally {
+      client.ws.close();
+      await outcome;
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

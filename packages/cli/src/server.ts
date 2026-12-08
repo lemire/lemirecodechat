@@ -92,16 +92,29 @@ const MIME_TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 
-/** Static files never change while the process runs: read each one once. */
-const staticCache = new Map<string, Promise<Buffer | null>>();
+function readFresh(filePath: string): Promise<Buffer | null> {
+  return stat(filePath)
+    .then((s) => (s.isFile() ? readFile(filePath) : null))
+    .catch(() => null);
+}
 
-function readStatic(filePath: string): Promise<Buffer | null> {
-  let entry = staticCache.get(filePath);
+/**
+ * Files under assets/ are fingerprinted, so a given path never changes: read
+ * each one once. index.html is read on every request, so that a server that
+ * outlives a rebuild (a long-running MCP server) links to assets that exist.
+ * Misses are not cached: a rebuild can add assets.
+ */
+const assetCache = new Map<string, Promise<Buffer | null>>();
+
+function readStatic(filePath: string, url: string): Promise<Buffer | null> {
+  if (!url.startsWith('/assets/')) return readFresh(filePath);
+  let entry = assetCache.get(filePath);
   if (!entry) {
-    entry = stat(filePath)
-      .then((s) => (s.isFile() ? readFile(filePath) : null))
-      .catch(() => null);
-    staticCache.set(filePath, entry);
+    entry = readFresh(filePath).then((content) => {
+      if (!content) assetCache.delete(filePath);
+      return content;
+    });
+    assetCache.set(filePath, entry);
   }
   return entry;
 }
@@ -122,7 +135,7 @@ async function serveStatic(
     return;
   }
 
-  const content = await readStatic(filePath);
+  const content = await readStatic(filePath, url);
   if (content) {
     res.writeHead(200, {
       'Content-Type': MIME_TYPES[extname(filePath)] || 'application/octet-stream',
@@ -133,8 +146,17 @@ async function serveStatic(
     return;
   }
 
+  // A missing file (an asset, or anything with an extension) is a 404. Serving
+  // index.html instead would make the browser reject a missing script with a
+  // confusing MIME type error.
+  if (url.startsWith('/assets/') || extname(url) !== '') {
+    res.writeHead(404, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-cache' });
+    res.end('Not found');
+    return;
+  }
+
   // SPA fallback: serve index.html for unknown routes (the session URL)
-  const indexContent = await readStatic(join(webDistPath, 'index.html'));
+  const indexContent = await readStatic(join(webDistPath, 'index.html'), '/index.html');
   if (indexContent) {
     res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-cache' });
     res.end(indexContent);
